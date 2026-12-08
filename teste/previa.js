@@ -125,8 +125,25 @@ function lerEstadoGuardado() {
   }
 }
 
-function recomecarPrevia() {
-  if (!confirm('Jogar fora o que foi feito nesta prévia e recomeçar da planilha?')) return;
+/* Em dois toques: o navegador da página publicada ignora confirm(), então a
+   própria faixa pede a confirmação trocando o rótulo do botão. */
+var recomecarArmado = false;
+function recomecarPrevia(botao) {
+  if (!recomecarArmado) {
+    recomecarArmado = true;
+    if (botao) {
+      botao.textContent = 'Clique de novo para apagar tudo';
+      botao.style.borderColor = '#ff9f9f';
+      botao.style.color = '#ffd7d7';
+      setTimeout(function () {
+        recomecarArmado = false;
+        botao.textContent = 'Recomeçar do zero';
+        botao.style.borderColor = 'rgba(255,255,255,.4)';
+        botao.style.color = '#fff';
+      }, 5000);
+    }
+    return;
+  }
   try { localStorage.removeItem(CHAVE_ESTADO); } catch (e) {}
   location.reload();
 }
@@ -240,7 +257,7 @@ semearClientesDoFomento();
     faixa.innerHTML = 'PRÉVIA — <b>' + alteracoesNaPrevia + ' alteração(ões)</b> guardadas neste ' +
       'navegador e mantidas ao recarregar. <b>Não vão para a planilha do Drive</b> — ' +
       'para valer, publique o app no Apps Script. ' +
-      '<button onclick="recomecarPrevia()" style="margin-left:10px;background:none;' +
+      '<button onclick="recomecarPrevia(this)" style="margin-left:10px;background:none;' +
       'border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:5px;padding:2px 9px;' +
       'font-size:11.5px;cursor:pointer">Recomeçar do zero</button>';
   }
@@ -254,7 +271,7 @@ semearClientesDoFomento();
     return ESTRUTURA_ESPERADA.some(function (n) { return guardados.indexOf(n) < 0; });
   }
 
-  var botaoRecomecar = '<button onclick="recomecarPrevia()" style="margin-left:10px;' +
+  var botaoRecomecar = '<button onclick="recomecarPrevia(this)" style="margin-left:10px;' +
     'background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.5);color:#fff;' +
     'border-radius:5px;padding:3px 12px;font-size:11.5px;font-weight:600;cursor:pointer">';
 
@@ -278,10 +295,24 @@ semearClientesDoFomento();
 </script>
 `;
 
-const pagina = tela.replace(/<body[^>]*>/, function (tag) { return tag + simulador; });
+/* O Apps Script monta o <head> sozinho; a página solta precisa do seu. */
+const cabeca = '<title>Controle de Tarefas e Serviços Analyze</title>\n' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+  '<meta name="claude:search" content="Painel de acompanhamento de carteira de ' +
+  'clientes de um escritório de contabilidade. Mostra quantas empresas estão em ' +
+  'cada serviço e em cada etapa do fluxo, com cards, gráficos, funil, checklist ' +
+  'por empresa e ficha individual editável. Também chamado de controle de tarefas, ' +
+  'esteira de serviços ou painel de CRM contábil.">\n';
+
+let pagina = tela.replace(/<body[^>]*>/, function (tag) { return tag + simulador; });
 if (pagina === tela) {
   throw new Error('não achei a tag <body> no Index.html: a prévia sairia sem o simulador.');
 }
+const comCabeca = pagina.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + cabeca);
+if (comCabeca === pagina) {
+  throw new Error('não achei o <meta charset> no Index.html: a página sairia sem título.');
+}
+pagina = comCabeca;
 fs.writeFileSync(SAIDA, pagina);
 console.log('Prévia gerada: ' + SAIDA);
 console.log('Abra assim, para o navegador não servir uma versão antiga do cache:');

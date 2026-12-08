@@ -574,10 +574,16 @@ function faseServico(totalAntes) {
     fecharGaveta();
 
     /* preencher o resto em massa */
-    window.confirm = function () { return true; };
     var faltavam = dados.empresas.filter(function (e) { return !e.servico; }).length;
     document.getElementById('servicoEmMassa').value = 'Planejamento Tributário';
     document.querySelector('#avisoServico .btn').click();
+
+    ok('a confirmação é uma janela da própria página, não do navegador',
+      document.getElementById('dialogo').classList.contains('aberto'));
+    ok('e ela diz quantas empresas serão marcadas',
+      document.getElementById('dialogo').textContent.indexOf(String(faltavam)) > 0,
+      document.getElementById('dialogo').textContent.slice(0, 70));
+    document.getElementById('dialogoSim').click();
 
     setTimeout(function () {
       ok('ninguém ficou sem serviço',

@@ -388,6 +388,28 @@
     box-shadow: 0 4px 14px rgba(0,0,0,.22); transition: opacity .1s;
   }
   .dica.visivel { opacity: 1; }
+
+  /* diálogos próprios: a página roda em quadro restrito, onde o
+     prompt e o confirm do navegador são ignorados */
+  .cortina-dialogo {
+    position: fixed; inset: 0; background: rgba(16,26,38,.45); display: none; z-index: 95;
+  }
+  .cortina-dialogo.aberta { display: block; }
+  .dialogo {
+    position: fixed; z-index: 96; display: none;
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(460px, calc(100vw - 32px));
+    background: var(--papel); border: 1px solid var(--linha); border-radius: 10px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.25); padding: 20px 22px;
+  }
+  .dialogo.aberto { display: block; }
+  .dialogo p { margin: 0 0 14px; font-size: 14px; line-height: 1.45; }
+  .dialogo input {
+    width: 100%; border: 1px solid var(--linha); border-radius: 6px;
+    padding: 8px 10px; font: inherit; margin-bottom: 14px;
+  }
+  .dialogo input:focus { outline: 2px solid var(--marca); outline-offset: -1px; }
+  .dialogo .linha-botoes { display: flex; gap: 8px; justify-content: flex-end; }
   .dica b { display: block; font-size: 12.5px; margin-bottom: 2px; }
   .dica span { color: #b9c6d4; }
 
@@ -630,6 +652,9 @@
 
 <div class="dica" id="dica"></div>
 
+<div class="cortina-dialogo" id="cortinaDialogo"></div>
+<div class="dialogo" id="dialogo" role="dialog" aria-modal="true"></div>
+
 <div class="cortina" id="cortina" onclick="fecharGaveta()"></div>
 <div class="gaveta" id="gaveta"><div id="gavetaConteudo"></div></div>
 
@@ -664,6 +689,55 @@
         [fn].apply(null, args || []);
     });
   }
+
+  /**
+   * Pergunta e confirmação com janela da própria página: no quadro em que a
+   * página roda, o prompt e o confirm do navegador são simplesmente ignorados,
+   * e a ação morreria em silêncio.
+   */
+  function perguntar(texto, valorInicial, aoResponder) {
+    var cortina = document.getElementById('cortinaDialogo');
+    var caixa = document.getElementById('dialogo');
+    var comCampo = valorInicial !== null;
+
+    caixa.innerHTML = '<p>' + escapar(texto) + '</p>' +
+      (comCampo ? '<input type="text" id="respostaDialogo" value="' +
+        escapar(valorInicial || '') + '" autocomplete="off">' : '') +
+      '<div class="linha-botoes">' +
+        '<button class="btn" id="dialogoNao">Cancelar</button>' +
+        '<button class="btn btn-primario" id="dialogoSim">Confirmar</button>' +
+      '</div>';
+
+    cortina.classList.add('aberta');
+    caixa.classList.add('aberto');
+
+    var campo = document.getElementById('respostaDialogo');
+    if (campo) { campo.focus(); campo.select(); }
+
+    function fechar(resposta) {
+      cortina.classList.remove('aberta');
+      caixa.classList.remove('aberto');
+      caixa.innerHTML = '';
+      document.removeEventListener('keydown', pelaTecla);
+      aoResponder(resposta);
+    }
+
+    function pelaTecla(ev) {
+      if (ev.key === 'Escape') { ev.stopPropagation(); fechar(comCampo ? null : false); }
+      if (ev.key === 'Enter' && comCampo) fechar(campo.value);
+    }
+
+    document.getElementById('dialogoSim').onclick = function () {
+      fechar(comCampo ? campo.value : true);
+    };
+    document.getElementById('dialogoNao').onclick = function () {
+      fechar(comCampo ? null : false);
+    };
+    cortina.onclick = function () { fechar(comCampo ? null : false); };
+    document.addEventListener('keydown', pelaTecla);
+  }
+
+  function confirmar(texto, aoResponder) { perguntar(texto, null, aoResponder); }
 
   function avisar(texto, erro) {
     var el = document.getElementById('aviso');
@@ -1142,13 +1216,16 @@
   function preencherServicoEmMassa() {
     var servico = document.getElementById('servicoEmMassa').value;
     var faltando = dados.empresas.filter(function (e) { return !e.servico; }).length;
-    if (!confirm('Marcar ' + faltando + ' empresa(s) sem serviço como "' + servico +
-                 '"? Quem já tem serviço não é alterado.')) return;
-
-    avisar('Preenchendo…');
-    chamar('definirServicoDasSemServico', [servico])
-      .then(function (painel) { aplicarPainel(painel, faltando + ' empresa(s) marcadas como ' + servico); })
-      .catch(function (erro) { avisar('Não preencheu: ' + erro.message, true); });
+    confirmar('Marcar ' + faltando + ' empresa(s) sem serviço como "' + servico +
+              '"? Quem já tem serviço não é alterado.', function (sim) {
+      if (!sim) return;
+      avisar('Preenchendo…');
+      chamar('definirServicoDasSemServico', [servico])
+        .then(function (painel) {
+          aplicarPainel(painel, faltando + ' empresa(s) marcadas como ' + servico);
+        })
+        .catch(function (erro) { avisar('Não preencheu: ' + erro.message, true); });
+    });
   }
 
   function desenharFiltrosAtivos() {
@@ -1527,10 +1604,11 @@
       : [];
 
     chamar('exportarParaExcel', [visiveis]).then(function (arquivo) {
-      baixarArquivo(arquivo.nome, arquivo.conteudo);
-      avisar(arquivo.quantas + ' empresa(s) exportadas para ' + arquivo.nome);
-      botao.disabled = false;
-      botao.textContent = rotulo;
+      return baixarArquivo(arquivo.nome, arquivo.conteudo).then(function () {
+        avisar(arquivo.quantas + ' empresa(s) exportadas para ' + arquivo.nome);
+        botao.disabled = false;
+        botao.textContent = rotulo;
+      });
     }).catch(function (erro) {
       avisar('Não exportou: ' + (erro && erro.message ? erro.message : erro), true);
       botao.disabled = false;
@@ -1538,7 +1616,11 @@
     });
   }
 
-  /** Transforma o conteúdo que veio do servidor num download do navegador. */
+  /**
+   * Transforma o conteúdo que veio do servidor num arquivo na máquina de quem
+   * clicou. Na página publicada o navegador bloqueia o link de download, então
+   * o arquivo sai pelo canal do próprio ambiente quando ele existe.
+   */
   function baixarArquivo(nome, base64) {
     var binario = atob(base64);
     var bytes = new Uint8Array(binario.length);
@@ -1547,6 +1629,20 @@
     var blob = new Blob([bytes], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
+
+    if (window.claude && typeof window.claude.use === 'function') {
+      return window.claude.use('downloads').then(function (downloads) {
+        if (!downloads) return salvarPeloLink(nome, blob);
+        return downloads.save({ filename: nome, data: blob }).then(function () {});
+      }, function () {
+        return salvarPeloLink(nome, blob);
+      });
+    }
+    return Promise.resolve(salvarPeloLink(nome, blob));
+  }
+
+  /** O caminho normal: o link de download do navegador. */
+  function salvarPeloLink(nome, blob) {
     var url = URL.createObjectURL(blob);
     var link = document.createElement('a');
     link.href = url;
@@ -1755,18 +1851,19 @@
   function escolherServico(seletor) {
     if (seletor.value !== '__novo') { salvarCabecalho('servico', seletor.value); return; }
 
-    var nome = prompt('Nome do serviço novo:');
-    if (!nome || !nome.trim()) { if (empresaAberta) desenharGaveta(empresaAberta); return; }
+    perguntar('Nome do serviço novo:', '', function (nome) {
+      if (!nome || !nome.trim()) { if (empresaAberta) desenharGaveta(empresaAberta); return; }
 
-    chamar('criarServico', [nome])
-      .then(function (painel) {
-        dados.servicos = painel.servicos;
-        salvarCabecalho('servico', nome.trim());
-      })
-      .catch(function (erro) {
-        avisar('Não criou: ' + erro.message, true);
-        if (empresaAberta) desenharGaveta(empresaAberta);
-      });
+      chamar('criarServico', [nome])
+        .then(function (painel) {
+          dados.servicos = painel.servicos;
+          salvarCabecalho('servico', nome.trim());
+        })
+        .catch(function (erro) {
+          avisar('Não criou: ' + erro.message, true);
+          if (empresaAberta) desenharGaveta(empresaAberta);
+        });
+    });
   }
 
   function campoCNPJ(e) {
@@ -1983,15 +2080,16 @@
   }
 
   function novaEmpresa() {
-    var nome = prompt('Nome da empresa:');
-    if (!nome) return;
-    avisar('Criando…');
-    chamar('criarEmpresa', [nome]).then(function (empresa) {
-      dados.empresas.push(empresa);
-      desenhar();
-      abrirEmpresa(empresa.linha);
-      avisar('Empresa criada na planilha');
-    }).catch(erroAoSalvar);
+    perguntar('Nome da empresa:', '', function (nome) {
+      if (!nome || !nome.trim()) return;
+      avisar('Criando…');
+      chamar('criarEmpresa', [nome]).then(function (empresa) {
+        dados.empresas.push(empresa);
+        desenhar();
+        abrirEmpresa(empresa.linha);
+        avisar('Empresa criada na planilha');
+      }).catch(erroAoSalvar);
+    });
   }
 
   /* ---------- histórico ---------- */
@@ -2380,9 +2478,14 @@
   /** Tira da planilha exatamente o que a última importação pôs. */
   function desfazerUltimaImportacao() {
     if (!ultimaImportacao.length) return;
-    if (!confirm('Excluir as ' + ultimaImportacao.length +
-                 ' empresas que acabaram de entrar? Elas vão para a aba Excluidas.')) return;
+    confirmar('Excluir as ' + ultimaImportacao.length +
+              ' empresas que acabaram de entrar? Elas vão para a aba Excluidas.', function (sim) {
+      if (!sim) return;
+      desfazerDeVerdade();
+    });
+  }
 
+  function desfazerDeVerdade() {
     avisar('Desfazendo…');
     chamar('desfazerImportacao', [ultimaImportacao]).then(function (painel) {
       var quantas = (painel.desfeito || []).length;
